@@ -8,6 +8,7 @@ var LAST_EXPORT_KEY = 'last_export';
 var MAX_SESSIONS = 40;
 var MAX_AGE_MS = 35 * 24 * 3600 * 1000; // covers the 30-day export range
 var SAMPLE_GAP_MS = 45000;              // the watch sends several updates a minute
+var MAX_BACKDATE_MS = 3 * 3600 * 1000;  // how much earlier than its first message a night may have begun
 var BUCKET_MS = 5 * 60000;              // resolution used for graphs and export
 
 function load() {
@@ -66,6 +67,14 @@ function applyRatings(ratings) {
   if (changed) save(sessions);
 }
 
+// When a session that is new to the phone began. A night that started by itself began when you fell asleep,
+// before the watch app was opened for it.
+function startOf(d, previous, now) {
+  var start = (d.STATUS_SESSION_START || 0) * 1000;
+  if (!(start < now && now - start <= MAX_BACKDATE_MS)) return now;
+  return previous ? Math.min(Math.max(start, previous.end), now) : start;
+}
+
 // Called for every watch status message. Opens a session when tracking starts,
 // appends at most one sample a minute, and closes the session when it stops.
 function record(tracking, d, now) {
@@ -85,7 +94,7 @@ function record(tracking, d, now) {
     return;
   }
   if (!current || current.end) {
-    current = { start: now, end: 0, samples: [] };
+    current = { start: startOf(d, current, now), end: 0, samples: [] };
     sessions.push(current);
   }
   // Cumulative for the session, so the latest message wins

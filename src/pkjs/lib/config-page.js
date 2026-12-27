@@ -28,6 +28,7 @@ var ICON_COPY = icon('M16,1L4,1c-1.1,0 -2,0.9 -2,2v14h2L4,3h12L16,1zM19,5L8,5c-1
 var ICON_SAVE = icon('M19,9h-4V3H9v6H5l7,7 7,-7zM5,18v2h14v-2H5z');
 
 function pad(n) { return ('0' + n).slice(-2); }
+function clock(minutes) { return pad(Math.floor(minutes / 60)) + ':' + pad(minutes % 60); }
 
 function options(list, selected) {
   return list.map(function (opt) {
@@ -52,6 +53,7 @@ var APP_SYNC_TEXT = {
 function buildConfigPageUrl(opts) {
   var alarm = opts.alarm;
   var sensors = opts.sensors;
+  var auto = opts.auto;
   var data = {
     sessions: opts.sessions,
     lastExport: opts.lastExport,
@@ -118,6 +120,16 @@ options([[15, '15 minutes before'], [30, '30 minutes before'], [45, '45 minutes 
 options([[0, 'Off'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes']], alarm.snooze) + '\n' +
 '  </select>\n' +
 '  <p class="hint">While the alarm rings, Select stops it and Down snoozes it for this long. Off makes every button stop it.</p>\n' +
+'\n' +
+'  <h2>Start by itself</h2>\n' +
+checkbox('autoEn', 'Track when I fall asleep',
+  'Starts tracking once you have been lying still in the dark for about 20 minutes, and ends it when you are up or take the watch off. ' +
+  'Room noise is recorded from then on, if that is switched on in the Android app. Without a heart rate sensor it takes a bit over an hour to notice.', auto.enabled) +
+'  <label for="autoFrom">Only from</label>\n' +
+'  <input id="autoFrom" type="time" value="' + clock(auto.from) + '">\n' +
+'  <label for="autoTo">until</label>\n' +
+'  <input id="autoTo" type="time" value="' + clock(auto.to) + '">\n' +
+'  <p class="hint">If you end a night yourself, it does not start again for 4 hours.</p>\n' +
 '\n' +
 '  <h2>Sensors</h2>\n' +
 '  <p class="hint">Turn off anything you do not want used for sleep staging or shown on the watch.</p>\n' +
@@ -256,7 +268,14 @@ checkbox('hrEn', 'Heart rate', 'Samples every minute while tracking. Needs a wat
 '  // ---- Save / cancel ----\n' +
 '  $(\'saveBtn\').addEventListener(\'click\', function () {\n' +
 '    var t = ($(\'alarmTime\').value || \'07:00\').split(\':\');\n' +
+'    function minutes(id, fallback) {\n' +
+'      var p = ($(id).value || fallback).split(\':\');\n' +
+'      return parseInt(p[0], 10) * 60 + parseInt(p[1], 10);\n' +
+'    }\n' +
 '    returnToWatchApp({\n' +
+'      auto_en: $(\'autoEn\').checked,\n' +
+'      auto_from: minutes(\'autoFrom\', \'21:00\'),\n' +
+'      auto_to: minutes(\'autoTo\', \'09:00\'),\n' +
 '      alarm_en: $(\'alarmEn\').checked,\n' +
 '      alarm_hour: parseInt(t[0], 10),\n' +
 '      alarm_min: parseInt(t[1], 10),\n' +

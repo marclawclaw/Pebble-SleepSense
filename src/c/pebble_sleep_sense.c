@@ -2,6 +2,7 @@
 #include "model/sleep_types.h"
 #include "engine/sleep_engine.h"
 #include "engine/smart_alarm.h"
+#include "engine/auto_track.h"
 #include "comm/comm.h"
 #include "ui/ui_main.h"
 #include "ui/ui_rating.h"
@@ -35,9 +36,11 @@ static void prv_init(void) {
   sleep_engine_set_chest_callback(comm_send_chest);
   smart_alarm_set_trigger_callback(prv_alarm_trigger_handler);
   smart_alarm_set_dismiss_callback(prv_alarm_dismiss_handler);
+  auto_track_init(); // last: it may start a night, which updates the screen and the phone
 }
 
 static void prv_deinit(void) {
+  auto_track_deinit();
   ui_main_deinit();
   comm_deinit();
   smart_alarm_deinit();

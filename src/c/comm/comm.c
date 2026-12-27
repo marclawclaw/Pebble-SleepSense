@@ -1,6 +1,7 @@
 #include "comm.h"
 #include "../engine/sleep_engine.h"
 #include "../engine/smart_alarm.h"
+#include "../engine/auto_track.h"
 #include "../ui/ui_main.h"
 #include <message_keys.auto.h>
 
@@ -68,6 +69,14 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
   if (light_en && mic_en && hr_en) {
     sleep_engine_set_sensors(light_en->value->uint8 != 0, mic_en->value->uint8 != 0,
                              hr_en->value->uint8 != 0);
+  }
+
+  // Tracking by itself (always sent together)
+  Tuple *auto_en = dict_find(iter, MESSAGE_KEY_AUTO_TRACK_ENABLED);
+  Tuple *auto_from = dict_find(iter, MESSAGE_KEY_AUTO_TRACK_FROM);
+  Tuple *auto_to = dict_find(iter, MESSAGE_KEY_AUTO_TRACK_TO);
+  if (auto_en && auto_from && auto_to) {
+    auto_track_configure(auto_en->value->uint8 != 0, auto_from->value->uint16, auto_to->value->uint16);
   }
 
   // 3. Alarm configuration
@@ -234,6 +243,7 @@ void comm_send_session_update(const SleepSession *session) {
   dict_write_uint8(out_iter, MESSAGE_KEY_SMART_ALARM_ENABLED, alarm->enabled ? 1 : 0);
   dict_write_uint8(out_iter, MESSAGE_KEY_SNOOZE_MINUTES, alarm->snooze_minutes);
   dict_write_uint8(out_iter, MESSAGE_KEY_TRACKING_ACTIVE, session->is_tracking ? 1 : 0);
+  dict_write_uint32(out_iter, MESSAGE_KEY_STATUS_SESSION_START, (uint32_t)session->session_start);
   dict_write_uint8(out_iter, MESSAGE_KEY_STATUS_QUIET_TIME, quiet_time_is_active() ? 1 : 0);
   dict_write_uint8(out_iter, MESSAGE_KEY_STATUS_RATING_PENDING, sleep_engine_rating_pending() ? 1 : 0);
 

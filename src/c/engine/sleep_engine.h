@@ -13,8 +13,14 @@ void sleep_engine_deinit(void);
 //! Start an active sleep tracking session
 void sleep_engine_start_session(void);
 
+//! Start a session for sleep that began earlier; the minutes since come from Pebble Health
+void sleep_engine_start_session_from(time_t start);
+
 //! Stop the active sleep tracking session
 void sleep_engine_stop_session(void);
+
+//! The same, saying whether it ended by itself
+void sleep_engine_end_session(bool by_itself);
 
 //! Toggle sleep tracking session on/off
 void sleep_engine_toggle_session(void);

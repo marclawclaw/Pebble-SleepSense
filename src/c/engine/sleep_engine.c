@@ -1,5 +1,6 @@
 #include "sleep_engine.h"
 #include "smart_alarm.h"
+#include "auto_track.h"
 
 //! First of consecutive keys holding the session (alarm uses 100)
 #define PERSIST_KEY_SENSORS 102
@@ -452,6 +453,9 @@ static void prv_process_minute(void) {
 
 static void prv_minute_tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   prv_process_minute();
+  if (!smart_alarm_is_active()) {
+    auto_track_minute();
+  }
   if (!s_session.is_tracking) {
     smart_alarm_evaluate(SLEEP_STAGE_AWAKE); // tracking does this itself; the alarm rings either way
   }
@@ -504,11 +508,10 @@ bool sleep_engine_rating_pending(void) {
   return s_rating_pending;
 }
 
-void sleep_engine_start_session(void) {
+static void prv_start_session(time_t start, bool by_itself) {
   s_rating_pending = false;
-  time_t now = time(NULL);
   s_session.is_tracking = true;
-  s_session.session_start = now;
+  s_session.session_start = start;
   s_session.session_end = 0;
   s_session.total_sleep_sec = 0;
   s_session.deep_sleep_sec = 0;
@@ -532,15 +535,33 @@ void sleep_engine_start_session(void) {
     s_accel_subscribed = true;
   }
   prv_apply_hr_sampling();
+#if defined(PBL_HEALTH)
+  if (by_itself) {
+    prv_backfill_gap();
+  }
+#endif
   prv_schedule_wakeup();
 
   prv_save_session();
+  auto_track_started(by_itself);
   if (s_update_cb) {
     s_update_cb(&s_session);
   }
 }
 
+void sleep_engine_start_session(void) {
+  prv_start_session(time(NULL), false);
+}
+
+void sleep_engine_start_session_from(time_t start) {
+  prv_start_session(start, true);
+}
+
 void sleep_engine_stop_session(void) {
+  sleep_engine_end_session(false);
+}
+
+void sleep_engine_end_session(bool by_itself) {
   s_chest_capture = false;
   s_session.is_tracking = false;
   s_session.session_end = time(NULL);
@@ -555,6 +576,7 @@ void sleep_engine_stop_session(void) {
   }
 
   prv_save_session();
+  auto_track_ended(by_itself);
   if (s_update_cb) {
     s_update_cb(&s_session);
   }

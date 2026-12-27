@@ -76,6 +76,24 @@ function sensorDict() {
   };
 }
 
+// Tracking that starts by itself once you are asleep: off until switched on. Times in minutes since midnight
+function autoTrack() {
+  var from = parseInt(localStorage.getItem("auto_from"), 10);
+  var to = parseInt(localStorage.getItem("auto_to"), 10);
+  return {
+    enabled: localStorage.getItem("auto_en") === "true",
+    from: isNaN(from) ? 21 * 60 : from,
+    to: isNaN(to) ? 9 * 60 : to
+  };
+}
+
+function addAutoTrack(dict) {
+  var auto = autoTrack();
+  dict.AUTO_TRACK_ENABLED = auto.enabled ? 1 : 0;
+  dict.AUTO_TRACK_FROM = auto.from;
+  dict.AUTO_TRACK_TO = auto.to;
+}
+
 var stageNames = ["AWAKE", "LIGHT", "DEEP", "REM"];
 var lightNames = ["Unknown", "Very Dark", "Dark", "Light", "Very Light"];
 
@@ -336,6 +354,7 @@ Pebble.addEventListener("ready", function(e) {
   // One message: sensor toggles always, alarm settings when saved
   var dict = sensorDict();
   dict.SNOOZE_MINUTES = snoozeMinutes();
+  addAutoTrack(dict);
   if (savedAlarmHour !== null && savedAlarmMin !== null) {
     dict.ALARM_TARGET_HOUR = parseInt(savedAlarmHour, 10);
     dict.ALARM_TARGET_MIN = parseInt(savedAlarmMin, 10);
@@ -411,6 +430,8 @@ Pebble.addEventListener("appmessage", function(e) {
 
   var trackingVal = getDictValue(dict, "TRACKING_ACTIVE", 10011);
   if (trackingVal !== undefined) {
+    // By name for the history: the watch may have started this night before the app was opened for it
+    dict.STATUS_SESSION_START = getDictValue(dict, "STATUS_SESSION_START", 10037);
     dict.STATUS_BREATHING = Date.now() - breathingAt <= 60000 ? breathingRate : 0;
     sleepHistory.record(trackingVal === 1, dict, Date.now());
     pushHistory(trackingVal === 0);
@@ -529,6 +550,7 @@ function openConfigPage(appSync) {
       mic: sensorEnabled("mic_en"),
       hr: sensorEnabled("hr_en")
     },
+    auto: autoTrack(),
     sessions: sleepHistory.getBucketedSessions(),
     lastExport: sleepHistory.getLastExport(),
     appSync: appSync,
@@ -562,6 +584,9 @@ Pebble.addEventListener("webviewclosed", function(e) {
   localStorage.setItem("light_en", config.light_en);
   localStorage.setItem("mic_en", config.mic_en);
   localStorage.setItem("hr_en", config.hr_en);
+  localStorage.setItem("auto_en", config.auto_en);
+  localStorage.setItem("auto_from", config.auto_from);
+  localStorage.setItem("auto_to", config.auto_to);
 
   // Mic toggle takes effect immediately for a running session
   if (isTracking && config.mic_en) {
@@ -579,6 +604,7 @@ Pebble.addEventListener("webviewclosed", function(e) {
   };
   var sensors = sensorDict();
   for (var k in sensors) dict[k] = sensors[k];
+  addAutoTrack(dict);
 
   sendToWatch(dict, function() {
     console.log("SleepSense PKJS: Sent configuration to watch");
