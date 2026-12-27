@@ -11,7 +11,7 @@ IssueTracker: https://github.com/BigWebstas/Pebble-SleepSense/issues
 
 AntiFeatures:
   NonFreeNet:
-    en-US: The optional AI sleep summary sends a text digest of your recent sleep to Anthropic's or Google's services, with your own API key. It is off by default.
+    en-US: The optional AI sleep summary sends a text digest of your recent sleep to Anthropic's or Google's services, or an OpenAI-compatible one you choose, with your own API key. It is off by default.
 
 RepoType: git
 Repo: https://github.com/BigWebstas/Pebble-SleepSense.git

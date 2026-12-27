@@ -18,7 +18,7 @@ SleepSense is the Android companion to the SleepSense sleep tracker and smart wa
 
 <b>Your data</b>
 • Everything stays on your phone. Backup and restore to a folder you choose, by hand or when tracking starts or stops
-• Optional AI sleep summary and suggestions with your own Claude or Gemini API key. It is off by default and sends a short text digest of your recent sessions only when you ask for a summary, or after each session if you switch that on
+• Optional AI sleep summary and suggestions with your own API key for Claude, Gemini or an OpenAI-compatible service. It is off by default and sends a short text digest of your recent sessions only when you ask for a summary, or after each session if you switch that on
 • No account, no ads, no analytics. The only other network use is an optional check for new releases on GitHub and your own Home Assistant broker
 
 SleepSense is not a medical device.

@@ -17,6 +17,7 @@ private const val MAX_HOLD_MS = 10L * 60_000 // a gap in the samples is unknown 
 enum class CoachProvider(val id: String, val titleRes: Int) {
     CLAUDE("claude", R.string.coach_provider_claude),
     GEMINI("gemini", R.string.coach_provider_gemini),
+    COMPATIBLE("compatible", R.string.coach_provider_compatible),
 }
 
 /** The optional AI sleep summary: whether it is on, the provider and its API key, and the last answer. Off until the user switches it on. */
@@ -25,6 +26,8 @@ object CoachPrefs {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_PROVIDER = "provider"
     private const val KEY_AUTO = "auto_summary"
+    private const val KEY_ENDPOINT = "endpoint" // of the OpenAI-compatible service
+    private const val KEY_MODEL = "model"
     private const val KEY_LAST = "last"
     private const val KEY_LAST_AT = "last_at"
 
@@ -47,6 +50,19 @@ object CoachPrefs {
 
     fun setApiKey(context: Context, provider: CoachProvider, key: String) =
         prefs(context).edit { putString("api_key_${provider.id}", key.trim()) }
+
+    fun endpoint(context: Context): String = prefs(context).getString(KEY_ENDPOINT, null) ?: ""
+    fun model(context: Context): String = prefs(context).getString(KEY_MODEL, null) ?: ""
+
+    /** Saves the OpenAI-compatible service. An empty [key] keeps the saved one, but never for another server. */
+    fun setCompatible(context: Context, endpoint: String, model: String, key: String) {
+        val keep = key.isBlank() && OpenAiCompatible.sameServer(endpoint(context), endpoint)
+        prefs(context).edit {
+            putString(KEY_ENDPOINT, endpoint.trim())
+            putString(KEY_MODEL, model.trim())
+            if (!keep) putString("api_key_${CoachProvider.COMPATIBLE.id}", key.trim())
+        }
+    }
 
     fun last(context: Context): Pair<Long, CoachAdvice>? {
         val json = prefs(context).getString(KEY_LAST, null) ?: return null
@@ -213,12 +229,13 @@ object SleepCoach {
         val text = when (provider) {
             CoachProvider.CLAUDE -> askClaude(context, key, system, user)
             CoachProvider.GEMINI -> askGemini(context, key, system, user, json)
+            CoachProvider.COMPATIBLE -> askCompatible(context, key, system, user)
         }
         if (text.isBlank()) throw CoachException(context.getString(R.string.coach_empty))
         return text
     }
 
-    // Both providers are one POST each, so the app carries no SDK for either
+    // Every provider is one POST, so the app carries no SDK for any
     private class HttpReply(val code: Int, val body: String)
 
     private fun postJson(context: Context, url: String, headers: Map<String, String>, body: JSONObject): HttpReply {
@@ -262,6 +279,23 @@ object SleepCoach {
         if (json.optString("stop_reason") == "refusal") throw CoachException(context.getString(R.string.coach_failed, "declined"))
         val blocks = json.optJSONArray("content") ?: return ""
         return (0 until blocks.length()).map { blocks.getJSONObject(it) }.filter { it.optString("type") == "text" }.joinToString("") { it.optString("text") }
+    }
+
+    private fun askCompatible(context: Context, key: String, system: String, digest: String): String {
+        val url = OpenAiCompatible.chatUrl(CoachPrefs.endpoint(context))
+        val model = CoachPrefs.model(context)
+        if (url == null || model.isBlank()) throw CoachException(context.getString(R.string.coach_no_service))
+        val reply = try {
+            OpenAiCompatible.ask(url, key, model, system, digest)
+        } catch (e: java.io.IOException) {
+            throw CoachException(context.getString(R.string.coach_failed, e.message ?: e.javaClass.simpleName))
+        }
+        when {
+            reply.code == 401 -> throw CoachException(context.getString(R.string.coach_bad_key))
+            reply.code == 429 -> throw CoachException(context.getString(R.string.coach_rate_limited))
+            reply.code !in 200..299 -> throw CoachException(context.getString(R.string.coach_failed, reply.error))
+        }
+        return reply.text
     }
 
     // Gemini answers JSON when asked to

@@ -990,6 +990,10 @@ class MainActivity : AppCompatActivity() {
         }
         id<Button>(R.id.coach_key_button).setOnClickListener {
             val provider = CoachPrefs.provider(this)
+            if (provider == CoachProvider.COMPATIBLE) {
+                editCompatibleService()
+                return@setOnClickListener
+            }
             val input = android.widget.EditText(this).apply {
                 hint = getString(R.string.coach_key_hint)
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -1008,6 +1012,47 @@ class MainActivity : AppCompatActivity() {
         }
         id<Button>(R.id.coach_summarize_button).setOnClickListener { summarizeSleep() }
         id<Button>(R.id.coach_apply_button).setOnClickListener { confirmApplyAdvice() }
+    }
+
+    /** Address, model and key of the OpenAI-compatible service. Stays open until the address can be used. */
+    private fun editCompatibleService() {
+        val text = android.text.InputType.TYPE_CLASS_TEXT
+        fun field(hintRes: Int, value: String, type: Int) = android.widget.EditText(this).apply {
+            hint = getString(hintRes)
+            inputType = type
+            setSingleLine()
+            setText(value)
+        }
+        val endpoint = field(R.string.coach_endpoint_hint, CoachPrefs.endpoint(this), text or android.text.InputType.TYPE_TEXT_VARIATION_URI)
+        val model = field(R.string.coach_model_hint, CoachPrefs.model(this), text or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        val hasKey = CoachPrefs.apiKey(this, CoachProvider.COMPATIBLE) != null
+        val key = field(if (hasKey) R.string.coach_key_keep_hint else R.string.coach_key_hint, "", text or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val fields = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val side = (20 * resources.displayMetrics.density).toInt()
+            setPadding(side, 0, side, 0)
+            addView(endpoint)
+            addView(model)
+            addView(key)
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.coach_provider_compatible)
+            .setMessage(R.string.coach_compatible_message)
+            .setView(android.widget.ScrollView(this).apply { addView(fields) })
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            when {
+                OpenAiCompatible.chatUrl(endpoint.text.toString()) == null -> endpoint.error = getString(R.string.coach_endpoint_bad)
+                model.text.isBlank() -> model.error = getString(R.string.coach_model_missing)
+                else -> {
+                    CoachPrefs.setCompatible(this, endpoint.text.toString(), model.text.toString(), key.text.toString())
+                    dialog.dismiss()
+                    refreshCoach()
+                }
+            }
+        }
     }
 
     private fun refreshCoach() {
