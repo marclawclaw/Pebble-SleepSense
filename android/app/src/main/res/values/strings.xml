@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SleepSense Health Bridge</string>
+    <string name="app_name">SleepSense Fork</string>
     <string name="widget_description">Sleep tracking status and next alarm; tap to start tracking</string>
 
     <string name="main_status_text">SleepSense shares your alarm, history and noise clips between the watch and this phone.</string>

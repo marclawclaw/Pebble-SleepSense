@@ -11,8 +11,8 @@
   "private": true,
   "dependencies": {},
   "pebble": {
-    "displayName": "SleepSense",
-    "uuid": "5ea5372b-32c6-4fbe-90e6-f465981b9230",
+    "displayName": "SleepSense Fork",
+    "uuid": "db572c72-4be0-4e3a-ab13-d4f7ecb794cd",
     "sdkVersion": "3",
     "manifestVersion": 1,
     "enableMultiJS": true,

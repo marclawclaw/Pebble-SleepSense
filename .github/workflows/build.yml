@@ -1,0 +1,120 @@
+# Tests and builds every change. A tag such as v0.8.6-1 also publishes a release, which Obtainium can follow.
+# Releases need the Android signing key as secrets of the environment "release", see README.md.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*-*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  # The certificate that every release must be signed with
+  CERT: adb8208f2efe75dc3a5982f5dd719e96895ec6d7baf1d4ea59a4561c1a2ee5f7
+
+jobs:
+  apps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write # provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: The tag has to match the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: grep -qF "versionName = \"${GITHUB_REF_NAME#v}\"" android/app/build.gradle.kts
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Tests of the watch app
+        run: |
+          cc -Wall -Wextra -Werror -o "$RUNNER_TEMP/auto_start_test" test/auto_start_test.c && "$RUNNER_TEMP/auto_start_test"
+          node --test test/*.test.js
+      - name: Pebble SDK
+        run: |
+          pipx install uv==0.14.0
+          uv tool install pebble-tool==5.5.1
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          (yes || true) | "$HOME/.local/bin/pebble" sdk install 4.44
+      - name: Watch app
+        run: pebble build
+      - name: Android SDK
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdk" --licenses >/dev/null
+          "$sdk" "platforms;android-37.0" "build-tools;37.0.0" >/dev/null
+      - name: Android app, tests and a build without the key
+        working-directory: android
+        run: ./gradlew --no-daemon --console=plain testDebugUnitTest assembleDebug
+      - name: Signed Android app
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SIGNING_KEYSTORE: ${{ runner.temp }}/release.p12
+        run: |
+          # Phones refuse updates signed with another key, so never release with a makeshift one
+          [ -n "$KEYSTORE" ] && [ -n "$SIGNING_PASSWORD" ] || { echo "::error::The signing key is missing"; exit 1; }
+          umask 077
+          trap 'rm -f "$SIGNING_KEYSTORE"' EXIT
+          printf %s "$KEYSTORE" | base64 -d >"$SIGNING_KEYSTORE"
+          ./gradlew --no-daemon --console=plain assembleRelease
+      - name: Collect and check
+        run: |
+          mkdir out
+          cp build/*.pbw out/sleepsense-fork.pbw
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          case "$GITHUB_REF" in refs/tags/v*)
+            apk=android/app/build/outputs/apk/release/app-release.apk
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk" | tee certs.txt
+            [ "$(grep -c 'certificate SHA-256 digest' certs.txt)" = 1 ]
+            grep -q "certificate SHA-256 digest: $CERT" certs.txt
+          esac
+          # "Install on Pebble" hands over the watch app that is inside the Android app
+          unzip -p "$apk" assets/watch.pbw | cmp - out/sleepsense-fork.pbw
+          cp "$apk" out/sleepsense-fork.apk
+          cd out && sha256sum sleepsense-fork.apk >sleepsense-fork.apk.sha256
+      - name: Attest where it was built
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/sleepsense-fork.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: apps
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: apps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: apps
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" sleepsense-fork.apk sleepsense-fork.apk.sha256 sleepsense-fork.pbw \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest --title "SleepSense Fork ${GITHUB_REF_NAME#v}" \
+            --notes "Unofficial fork of [SleepSense](https://github.com/BigWebstas/Pebble-SleepSense). \`sleepsense-fork.apk\` has the watch app in it: open it and tap **Install on Pebble** under *Show advanced*, after every update too. The source is this tag."

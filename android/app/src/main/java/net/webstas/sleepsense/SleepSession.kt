@@ -26,7 +26,7 @@ import java.util.UUID
 
 /** Mirrors SleepStage in src/c/model/sleep_types.h. */
 object WatchProtocol {
-    val APP_UUID: UUID = UUID.fromString("5ea5372b-32c6-4fbe-90e6-f465981b9230")
+    val APP_UUID: UUID = UUID.fromString("db572c72-4be0-4e3a-ab13-d4f7ecb794cd")
 
     // Auto-assigned from package.json `messageKeys` order (see build/js/message_keys.json).
     const val KEY_STATUS_STATE: UInt = 10000u

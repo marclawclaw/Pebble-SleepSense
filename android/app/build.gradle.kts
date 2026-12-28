@@ -8,11 +8,26 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "net.webstas.sleepsense"
+        applicationId = "io.github.marclawclaw.sleepsense"
         minSdk = 28
         targetSdk = 37
-        versionCode = 19
-        versionName = "0.8.6"
+        // Upstream's version (code 19, 0.8.6), then our build of it as an extra last digit
+        versionCode = 191
+        versionName = "0.8.6-1"
+    }
+
+    // Every version must be signed with the same key, or phones refuse the update. See README.md.
+    val key = System.getenv("SIGNING_KEYSTORE")
+    if (key != null) {
+        signingConfigs.create("own") {
+            storeFile = file(key)
+            storePassword = System.getenv("SIGNING_PASSWORD")
+            keyAlias = "sleepsense"
+            keyPassword = System.getenv("SIGNING_PASSWORD")
+        }
+    }
+    buildTypes {
+        release { signingConfig = signingConfigs.findByName("own") }
     }
 
     compileOptions {
@@ -24,9 +39,8 @@ android {
 // Bundle the watch app so the "Install watch app" button can hand it to the Pebble app. Run
 // `pebble build` first; if the watch app has not been built, this leaves the bundle as it is.
 val syncWatchApp by tasks.registering(Copy::class) {
-    val source = rootProject.file("../build/PebbleSleepSense.pbw")
-    onlyIf { source.exists() }
-    from(source)
+    // Named after the folder it was built in
+    from(rootProject.fileTree("../build") { include("*.pbw") })
     rename { "watch.pbw" }
     into("src/main/assets")
 }

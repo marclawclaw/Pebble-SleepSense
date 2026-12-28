@@ -10,3 +10,6 @@ android/app/src/main/assets/watch.pbw
 GEMINI.md
 .idea/
 CLAUDE.md
+
+# The key that releases are signed with
+/android/signing/

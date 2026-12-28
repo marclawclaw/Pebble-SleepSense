@@ -1,3 +1,52 @@
+# SleepSense Fork (unofficial)
+
+> [!NOTE]
+> This is a fork of [SleepSense](https://github.com/BigWebstas/Pebble-SleepSense) by BigWebstas, who isn't involved in it.
+> Please report problems with this version [here](https://github.com/marclawclaw/Pebble-SleepSense/issues), not there.
+
+## Changes from SleepSense
+
+- **Starts and ends by itself:** the watch notices when you fall asleep, and when you are up. Off until you switch on
+  *Track when I fall asleep* in the watch app's settings.
+- **AI summary with any OpenAI-compatible service:** enter its address and a model, for example for Venice or your own server.
+- **Fix:** built with the current Pebble SDK, the watch app keeps its connection to the Android app.
+- **Its own identity:** both apps are called *SleepSense Fork*, with another application id (`io.github.marclawclaw.sleepsense`), watch
+  app id and signing key. *Check for updates* looks at this fork's releases.
+
+Versions are SleepSense's, with our build of it at the end: `0.8.6-1` is our first build on top of `0.8.6`.
+
+## Install
+
+[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" alt="Get it on Obtainium" height="60">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/marclawclaw/Pebble-SleepSense)
+
+1. If you have the original SleepSense, uninstall it from the phone and the watch first: both use the same connection on the phone, so
+   only one can work. To keep your data, make a backup in the original and restore it here.
+2. On your phone, tap the badge with [Obtainium](https://github.com/ImranR98/Obtainium) installed, or add
+   `https://github.com/marclawclaw/Pebble-SleepSense` to it by hand.
+3. Open SleepSense Fork, tap **Show advanced**, then **Install on Pebble**, and choose the Pebble app. Obtainium only updates the
+   Android app, so do this again after every update.
+
+To check the certificate with [AppVerifier](https://github.com/soupslurpr/AppVerifier), copy this:
+
+```
+io.github.marclawclaw.sleepsense
+AD:B8:20:8F:2E:FE:75:DC:3A:59:82:F5:DD:71:9E:96:89:5E:C6:D7:BA:F1:D4:EA:59:A4:56:1C:1A:2E:E5:F7
+```
+
+To check that GitHub built it from this source: `gh attestation verify sleepsense-fork.apk --repo marclawclaw/Pebble-SleepSense`
+
+## Releasing
+
+GitHub tests and builds every change. To publish, raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, commit, wait
+until the build is green, and push a tag with the same version, for example `git push origin main:refs/tags/v0.8.6-1`.
+
+The environment `release` in the repository's settings needs two secrets: `ANDROID_KEYSTORE` (`base64 -w0 android/signing/release.p12`)
+and `ANDROID_KEYSTORE_PASSWORD` (the text in `android/signing/password`). Both files stay out of git: keep a backup of them.
+
+What follows is SleepSense's own README.
+
+---
+
 # SleepSense: Pebble Sleep Cycle Tracker
 
 **SleepSense** is a sleep tracker and smart wake alarm for Pebble smartwatches (`aplite`, `basalt`, `chalk`, `diorite`, `emery`, `flint`, `gabbro`), with an optional **Android companion app**. The app adds a night-sky home screen with live readings, a finger-oximeter (SpO2, pulse, HRV), breathing rate from the watch on your chest, room-noise clips, sleep sounds, a sleep-mode switch for Quiet Time, Home Assistant and webhook control, sleep-history graphs and Markdown export.
@@ -168,7 +217,7 @@ cd android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The **Install on Pebble** button needs the watch app to be bundled in the APK: run `pebble build` in the repository root *before* `./gradlew assembleDebug` (the build copies `build/PebbleSleepSense.pbw` into the app; without it the button explains what to do).
+The **Install on Pebble** button needs the watch app to be bundled in the APK: run `pebble build` in the repository root *before* `./gradlew assembleDebug` (the build copies `build/*.pbw` into the app; without it the button explains what to do).
 
 Open the app once so it can start the bridge (it restarts itself after updates and reboots). The history screen bundles `src/pkjs/lib/report-core.js` through a symbolic link in `android/app/src/main/assets/`.
 
