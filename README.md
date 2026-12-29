@@ -23,8 +23,8 @@ Versions are SleepSense's, with our build of it at the end: `0.8.6-1` is our fir
    only one can work. To keep your data, make a backup in the original and restore it here.
 2. On your phone, tap the badge with [Obtainium](https://github.com/ImranR98/Obtainium) installed, or add
    `https://github.com/marclawclaw/Pebble-SleepSense` to it by hand.
-3. Open SleepSense Fork, tap **Show advanced**, then **Install on Pebble**, and choose the Pebble app. Obtainium only updates the
-   Android app, so do this again after every update.
+3. Open SleepSense Fork, tap **Show advanced**, then the **Interfacing** heading to unfold it, then **Install on Pebble**, and choose
+   the Pebble app. Obtainium only updates the Android app, so do this again after every update.
 
 To check the certificate with [AppVerifier](https://github.com/soupslurpr/AppVerifier), copy this:
 
