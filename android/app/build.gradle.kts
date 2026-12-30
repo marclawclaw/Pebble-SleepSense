@@ -12,8 +12,8 @@ android {
         minSdk = 28
         targetSdk = 37
         // Upstream's version (code 19, 0.8.6), then our build of it as an extra last digit
-        versionCode = 191
-        versionName = "0.8.6-1"
+        versionCode = 192
+        versionName = "0.8.6-2"
     }
 
     // Every version must be signed with the same key, or phones refuse the update. See README.md.

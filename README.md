@@ -8,6 +8,10 @@
 
 - **Starts and ends by itself:** the watch notices when you fall asleep, and when you are up. Off until you switch on
   *Track when I fall asleep* in the watch app's settings.
+- **Nights with Bluetooth off (airplane mode):** the watch sends the phone what it missed once they are connected again, and the
+  night ends at the time it really did. Open SleepSense on the watch in the morning. **Start listening** in the phone app records
+  noise clips on such nights.
+- **Exports say when a night is left out**, and a note or calendar event is updated when the rest of its night arrives.
 - **AI summary with any OpenAI-compatible service:** enter its address and a model, for example for Venice or your own server.
 - **Fix:** built with the current Pebble SDK, the watch app keeps its connection to the Android app.
 - **Its own identity:** both apps are called *SleepSense Fork*, with another application id (`io.github.marclawclaw.sleepsense`), watch
@@ -118,6 +122,7 @@ The watch screenshots come from the emulator. The Android screenshots are from a
 - **Rate the night**: when the alarm ends a night, a star-rating screen follows (Up/Down to rate, Select to save). The rating shows in History and goes to Home Assistant.
 - **Status screen**: state (Awake / Light / Deep / REM), time asleep and cycles, the alarm and its countdown, and the clock in the largest digits that fit. The header shows heart rate and breathing rate as `[REC]  HR 62  BR 16` (a rate the phone stopped updating drops off after a minute).
 - **Keeps recording**: while tracking, the watch schedules a wakeup so the app relaunches within two minutes if the watch drops back to the watch face, and fills the gap from Pebble Health history.
+- **Catches up**: minutes the phone missed (Bluetooth off, phone away or in airplane mode) are sent when SleepSense is next open on the watch with the phone connected. The watch remembers its last 8 nights and stages their minutes again from Pebble Health's history. Those minutes have no room noise or breathing rate, which only the phone knows.
 - **Alarm in the timeline**: your next alarm shows as a pin in the watch's timeline (press Down on the watch face). It is a local pin made by the phone's Pebble app, so no account is needed, and it is updated whenever SleepSense is open on the watch (the alarm itself rings either way).
 - **Per-sensor switches**: light, noise and heart rate can each be turned off in Settings.
 - **Voice dream journal** on watches with a microphone (`basalt`, `chalk`, `diorite`, `emery`): dictate a note in the morning.
@@ -166,13 +171,13 @@ A night-sky look (indigo, teal and amber; light and dark, plus an optional true-
 - **Alarm sync (phone to watch)**: the watch wake time follows your phone's **next alarm**. Change it in the Clock app and the watch follows within a minute. If the phone has no alarm, the watch smart alarm is turned off too. The app only *reads* your alarms; it never changes them. Setting the time on the watch or in the app switches this off and keeps your own time.
 - **Home-screen widget**: logo, tracking status and next alarm. Tap it to open the app. The status comes from the watch's once-a-minute check-in, so it can lag a little. The notification shows the tracked night and opens the app.
 - **Sleep Mode**: while the watch tracks, the phone turns on Do Not Disturb (alarms only) and the watch's **Quiet Time**, through the built-in Quiet Time Toggle app, and undoes only what it did afterwards. Quiet Time stays on after an alarm until you have rated the night, so the rating screen is not dismissed, and goes off at once when you stop tracking by hand. Quiet Time can mute the watch's alarm chime; the vibration still works.
-- **Noise tracking and clips** (opt-in, uses the microphone): while the watch is tracking, the phone listens and keeps a running average of the room level (this is also the noise reading shown on the watch). A loud sound above that average saves a **30-second WAV clip** (5 seconds before the spike, 25 after), at most one every 30 seconds, keeping the 30 newest. **Sensitivity** is Low (56 dB), Medium (48 dB) or High (42 dB). The **Noise clips** screen lists them by capture date, with a loudness graph and playhead for each, peak level, and play, share and delete. Levels are approximate dB: phone microphones are not calibrated. Place the phone near the bed.
+- **Noise tracking and clips** (opt-in, uses the microphone): while the watch is tracking, the phone listens and keeps a running average of the room level (this is also the noise reading shown on the watch). A loud sound above that average saves a **30-second WAV clip** (5 seconds before the spike, 25 after), at most one every 30 seconds, keeping the 30 newest. **Sensitivity** is Low (56 dB), Medium (48 dB) or High (42 dB). The **Noise clips** screen lists them by capture date, with a loudness graph and playhead for each, peak level, and play, share and delete. Levels are approximate dB: phone microphones are not calibrated. Place the phone near the bed. The watch tells the phone when to start, so if you sleep with Bluetooth off, tap **Start listening** before bed (under *Review*, shown when noise clips are on). It stops when the watch has sent the night, when you tap it again, or after 14 hours.
 - **AI sleep summary** (optional, in Advanced, off by default): with your own API key for Claude, Gemini or any OpenAI-compatible service (OpenAI, Venice, OpenRouter, your own server: enter its address and a model), summarizes your last 14 sessions and suggests sleep duration, alarm time, smart wake window and next alarms, which you can apply with one tap. Only a short text digest is sent, and only when you tap Summarize. The key stays on the phone and is left out of backups.
 - **White noise**: plays brown, pink or white noise while tracking, or your own audio files (played in order, with a 12 second cross fade). It stops with the tracking, and clips ignore its own sound.
 - **Pulse oximeter** (opt-in, Wellue finger oximeters over Bluetooth LE): connects while the watch tracks and reconnects if it drops. The lowest SpO2 and average pulse of each 30 seconds are saved and graphed in History and the export. Optionally works out **HRV** (RMSSD, 5-minute windows) from the pulse waveform. Choose your device under *Pulse Oximeter*.
 - **Chest breathing rate**: with *Show breathing rate* on and the watch resting face-up on your chest, the phone works out your breathing rate from the watch's accelerometer (each axis band-passed to 0.1 to 0.55 Hz, the strongest frequency in the direction with most motion; no reading when the tone is weak or movement dominates). It needs about a minute of still breathing, shows on the watch header and under Live Readings, and is stored with each minute for the History graph, the average in the stats, and REM detection. It is not a medical measurement.
 - **Live Readings**: sleep stage, movement, light, sound, heart rate, SpO2, oximeter pulse and chest breathing with how long ago each came in, a scrolling oximeter pulse waveform, and the breathing-rate graph.
-- **Sleep history and export**: the same graphs, stats and export as the settings page (they share one piece of code, `src/pkjs/lib/report-core.js`), plus delete a session. Export has **Copy**, **Share** (Android share sheet, as text) and **Save as .md file**. The history is sent from the watchapp's code whenever SleepSense is open on the watch, so open it after a night to refresh the screen.
+- **Sleep history and export**: the same graphs, stats and export as the settings page (they share one piece of code, `src/pkjs/lib/report-core.js`), plus delete a session. Export has **Copy**, **Share** (Android share sheet, as text) and **Save as .md file**. A night the phone still takes for running is left out, and the export says so. The history is sent from the watchapp's code whenever SleepSense is open on the watch, so open it after a night to refresh the screen.
 - **Add nights to a calendar**: each finished night becomes an event in a calendar you choose.
 - **Home Assistant (MQTT)** *(experimental)*: the **Home Assistant (MQTT)** screen takes your broker's host, port and optional login (port 8883 uses TLS). SleepSense publishes `sleepsense/tracking`, `stage`, `heart_rate`, `spo2`, `sleep_duration` (minutes asleep, kept after you stop) and `sleep_rating`, plus Home Assistant discovery messages, so a *Sleep tracking* switch, the sensors and a *Watch alarm time* text entity appear by themselves. The switch starts and stops tracking (`sleepsense/tracking/set`). Values only arrive when the Pebble app delivers watch messages to this app.
 - **Local webhook** (for a Pebble Index ring or any automation): `POST http://127.0.0.1:47631/toggle` (also `/start`, `/stop`, and `GET /status`) with `Authorization: Bearer <token>`. Copy or regenerate the token in *Connectivity*. It listens on the phone only (`127.0.0.1`).
@@ -235,6 +240,7 @@ Pebble-SleepSense/
 │   ├── c/                         # Watch app
 │   │   ├── pebble_sleep_sense.c   # Entry point and wiring
 │   │   ├── model/sleep_types.h    # SleepStage, SleepEpoch, SleepSession, alarm and sensor settings
+│   │   ├── model/night.h          # A night as it is sent to a phone that missed it
 │   │   ├── engine/                # Sleep staging, tracking session, smart alarm and snooze
 │   │   ├── comm/                  # AppMessage with the phone, dictation, chest samples
 │   │   └── ui/                    # Status screen, alarm time editor, rating screen, hold-to-change buttons
@@ -243,6 +249,7 @@ Pebble-SleepSense/
 │       └── lib/
 │           ├── config-page.js     # Settings page (alarm, sensors, history, export)
 │           ├── history.js         # 35 days of per-minute history, bucketed for graphs
+│           ├── night-sync.js      # Fetches missed nights from the watch
 │           ├── report-core.js     # Graphs and Markdown export (shared with the Android app)
 │           ├── phone-alarm.js     # Asks the Android app for the next alarm and commands
 │           ├── session-push.js    # Sends the history to the Android app
@@ -308,6 +315,7 @@ adb forward --remove tcp:9000
 - **Quiet Time** can mute the watch's alarm chime (apps cannot use the speaker priority Quiet Time leaves open); vibration still works.
 - **Start/stop from the phone** (button, webhook, Home Assistant) needs the Pebble app connected; a stop is delivered while SleepSense is open on the watch, and the app asks the Pebble app to open it.
 - **History** reaches the Android app only while SleepSense is open on the watch.
+- **Health Connect and Home Assistant** only get what the watch reports at the time, not minutes that are sent later.
 - **The alarm sync is one-way** (phone to watch) on purpose, and a time set on the watch turns it off: Android has no safe way to switch a Clock-app alarm back on, and turning one off disables the whole repeating alarm.
 - **Health Connect** export is experimental (see above).
 

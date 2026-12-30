@@ -48,7 +48,7 @@ object NightExport {
         val all = JSONArray(SessionStore.load(context))
         for (i in 0 until all.length()) {
             val s = all.getJSONObject(i)
-            if (!s.optBoolean("open")) done.putIfAbsent(s.optLong("start"), s.optInt("rating"))
+            if (!s.optBoolean("open")) done.putIfAbsent(s.optLong("start"), Written(s.optInt("rating"), SessionStore.fingerprint(s)))
         }
         saveDone(context, done)
     }
@@ -58,18 +58,30 @@ object NightExport {
         prefs(context).getString(KEY_LAST, null)?.split('|', limit = 2)?.takeIf { it.size == 2 }
             ?.let { (it[0].toLongOrNull() ?: return null) to it[1] }
 
-    private fun done(context: Context): Map<Long, Int> =
-        prefs(context).getStringSet(KEY_DONE, emptySet())!!.mapNotNull { e ->
-            val p = e.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
-            (p[0].toLongOrNull() ?: return@mapNotNull null) to (p[1].toIntOrNull() ?: return@mapNotNull null)
-        }.toMap()
-
-    private fun saveDone(context: Context, done: Map<Long, Int>) {
-        val keep = done.entries.sortedByDescending { it.key }.take(60) // the history holds 35 days
-        prefs(context).edit { putStringSet(KEY_DONE, keep.map { "${it.key}:${it.value}" }.toSet()) }
+    /** What a night's file was written from. No fingerprint: by a version that did not keep one. */
+    internal data class Written(val stars: Int, val fingerprint: String?) {
+        fun covers(stars: Int, fingerprint: String) =
+            this.stars == stars && (this.fingerprint == null || this.fingerprint == fingerprint)
     }
 
-    /** Writes the finished nights that are new, or whose rating changed. Quiet when it is off or has no folder. */
+    internal fun parseDone(entries: Set<String>): Map<Long, Written> =
+        entries.mapNotNull { e ->
+            val p = e.split(':').takeIf { it.size in 2..3 } ?: return@mapNotNull null
+            (p[0].toLongOrNull() ?: return@mapNotNull null) to
+                Written(p[1].toIntOrNull() ?: return@mapNotNull null, p.getOrNull(2))
+        }.toMap()
+
+    internal fun formatDone(done: Map<Long, Written>): Set<String> =
+        done.map { (start, w) -> listOfNotNull(start, w.stars, w.fingerprint).joinToString(":") }.toSet()
+
+    private fun done(context: Context) = parseDone(prefs(context).getStringSet(KEY_DONE, emptySet())!!)
+
+    private fun saveDone(context: Context, done: Map<Long, Written>) {
+        val keep = done.entries.sortedByDescending { it.key }.take(60) // the history holds 35 days
+        prefs(context).edit { putStringSet(KEY_DONE, formatDone(keep.associate { it.toPair() })) }
+    }
+
+    /** Writes the finished nights that are new, or whose rating or data changed. Quiet when it is off or has no folder. */
     @Synchronized
     fun sync(context: Context) {
         val tree = folder(context)
@@ -82,11 +94,12 @@ object NightExport {
                 if (s.optBoolean("open")) continue
                 val start = s.optLong("start")
                 val stars = s.optInt("rating")
-                if (done[start] == stars) continue
-                if (SessionStore.asleepMinutes(s) == 0L) { done[start] = stars; continue } // a test run or a mis-start
+                val written = Written(stars, SessionStore.fingerprint(s))
+                if (done[start]?.covers(stars, written.fingerprint!!) == true) { done[start] = written; continue }
+                if (SessionStore.asleepMinutes(s) == 0L) { done[start] = written; continue } // a test run or a mis-start
                 val name = fileName(s)
                 write(context, tree, name, markdown(s))
-                done[start] = stars
+                done[start] = written
                 prefs(context).edit { putString(KEY_LAST, "${System.currentTimeMillis()}|$name") }
             }
             saveDone(context, done)

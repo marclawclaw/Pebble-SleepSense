@@ -47,6 +47,10 @@
     <string name="interfacing_label">Interfacing</string>
     <string name="add_widget_button">Add widget to home screen</string>
     <string name="noise_clips_button">Noise clips</string>
+    <string name="listen_start_button">Start listening</string>
+    <string name="listen_stop_button">Stop listening</string>
+    <string name="listen_hint">Sleeping with Bluetooth off? The watch can\'t start the noise clips then: tap this before bed.</string>
+    <string name="listen_since">Listening for noise since %s. Stops when the watch has sent the night, or after 14 hours.</string>
     <string name="connectivity_label">Connectivity</string>
     <string name="home_assistant_button">Home Assistant (MQTT)</string>
     <string name="webhook_label">Local webhook (Pebble Index)</string>

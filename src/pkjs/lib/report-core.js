@@ -340,11 +340,19 @@ function reportCore() {
       '    line [' + d.values.join(', ') + ']', '```'].join('\n');
   }
 
+  // Nights that have not ended (as far as the phone knows) are not exported: say so instead of leaving a riddle
+  function leftOutText(n) {
+    return (n === 1 ? '1 night is' : n + ' nights are') + ' left out: still being tracked, as far as the phone knows. ' +
+      'If it is over, open SleepSense on the watch with Bluetooth on.';
+  }
+
   function exportMarkdown(sessions, rangeLabel, now, opts) {
     var includeClips = !!(opts && opts.includeClips);
     var out = ['# SleepSense export', '',
       '**Range:** ' + rangeLabel + ' \u00b7 **Sessions:** ' + sessions.length +
       ' \u00b7 **Generated:** ' + fmtStamp(now), ''];
+    var leftOut = (opts && opts.leftOut) || 0;
+    if (leftOut) out.push('*' + leftOutText(leftOut) + '*', '');
     if (!sessions.length) {
       out.push('No sleep sessions in this range.');
       return out.join('\n') + '\n';
@@ -395,7 +403,8 @@ function reportCore() {
     sessionLabel: sessionLabel,
     sessionStats: sessionStats,
     sessionGraphs: sessionGraphs,
-    exportMarkdown: exportMarkdown
+    exportMarkdown: exportMarkdown,
+    leftOutText: leftOutText
   };
 }
 

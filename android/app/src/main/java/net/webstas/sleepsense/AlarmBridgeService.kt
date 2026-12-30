@@ -14,7 +14,9 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +31,9 @@ import kotlin.concurrent.thread
 private const val TAG = "AlarmBridgeService"
 const val ALARM_BRIDGE_PORT = 8765
 private const val BIND_RETRY_MS = 5_000L
+const val ACTION_LISTEN = "net.webstas.sleepsense.LISTEN"
+const val ACTION_STOP_LISTENING = "net.webstas.sleepsense.STOP_LISTENING"
+private const val LISTEN_CHECK_MS = 60_000L
 private const val MAX_BODY = 5 * 1024 * 1024 // a month of history is ~150 KB
 
 /**
@@ -211,6 +216,7 @@ class AlarmBridgeService : Service() {
                 }
                 if (read == contentLength) {
                     SessionStore.save(this, String(bytes, Charsets.UTF_8))
+                    if (SessionStore.lastFinishedNight(this)?.let { ManualListening.nightIsOver(it.optLong("end")) } == true) noiseStop()
                     SessionStore.latestRatedNight(this)?.let { BedtimeMode.onNightRated(this, it.optLong("end")) }
                     HomeAssistant.publishRating(this) // a rating given on the watch arrives with the history
                     HomeAssistant.publishSleepDuration(this) // and a night that just ended counts towards today
@@ -313,6 +319,23 @@ class AlarmBridgeService : Service() {
         LiveReadings.note(stream, Regex("[?&]$key=(\\d+)").find(request)?.groupValues?.get(1)?.toIntOrNull())
     }
 
+    // Off by itself after a long night, should the watch never get to say that it is over
+    private val listenTimer = Handler(Looper.getMainLooper())
+    private val listenCheck = object : Runnable {
+        override fun run() {
+            if (ManualListening.expired(System.currentTimeMillis()) || !monitor.listening) thread { noiseStop() }
+            else listenTimer.postDelayed(this, LISTEN_CHECK_MS)
+        }
+    }
+
+    private fun listenByHand() {
+        if (!noiseStart().contains("\"ok\":true")) return
+        ManualListening.since = System.currentTimeMillis()
+        listenTimer.removeCallbacks(listenCheck)
+        listenTimer.postDelayed(listenCheck, LISTEN_CHECK_MS)
+    }
+
+    @Synchronized
     private fun noiseStart(): String {
         if (!NoiseClips.isEnabled(this)) return """{"ok":false,"error":"noise monitoring is off in the app"}"""
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -329,7 +352,10 @@ class AlarmBridgeService : Service() {
         }
     }
 
+    @Synchronized
     private fun noiseStop(): String {
+        ManualListening.since = 0
+        listenTimer.removeCallbacks(listenCheck)
         monitor.stop()
         setListening(false)
         return """{"ok":true}"""
@@ -360,7 +386,13 @@ class AlarmBridgeService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_LISTEN -> thread { listenByHand() }
+            ACTION_STOP_LISTENING -> thread { noiseStop() } // waits for a clip being saved
+        }
+        return START_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -374,6 +406,8 @@ class AlarmBridgeService : Service() {
         stopped = true
         WidgetState.bridgeBlocked = false
         WhiteNoisePlayer.stop()
+        listenTimer.removeCallbacks(listenCheck)
+        ManualListening.since = 0
         monitor.stop()
         oximeter.stop()
         unregisterReceiver(alarmChanged)

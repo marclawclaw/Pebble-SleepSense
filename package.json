@@ -70,7 +70,13 @@
       "AUTO_TRACK_ENABLED",
       "AUTO_TRACK_FROM",
       "AUTO_TRACK_TO",
-      "STATUS_SESSION_START"
+      "STATUS_SESSION_START",
+      "STATUS_SESSION_END",
+      "NIGHT_LIST_REQUEST",
+      "NIGHT_LIST",
+      "NIGHT_REQUEST",
+      "NIGHT_OFFSET",
+      "NIGHT_MINUTES"
     ],
     "resources": {
       "media": [

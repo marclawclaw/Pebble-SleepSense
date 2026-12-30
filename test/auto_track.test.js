@@ -29,7 +29,7 @@ test('watch builds that do not send a start', function () {
 });
 
 test('a start that is too old or in the future is not used', function () {
-  [now - 5 * 60 * MIN, now + 5 * MIN].forEach(function (start) {
+  [now - 17 * 60 * MIN, now + 5 * MIN].forEach(function (start) {
     store = {};
     history.record(true, message(start), now);
     assert.strictEqual(sessions()[0].start, now);
@@ -54,4 +54,10 @@ test('the settings page has the new settings and still parses', function () {
   assert.match(html, /id="autoFrom" type="time" value="21:30"/);
   assert.match(html, /id="autoTo" type="time" value="09:05"/);
   new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]);
+});
+
+test('the export says when a night is left out', function () {
+  var report = require('../src/pkjs/lib/report-core')();
+  assert.match(report.exportMarkdown([], 'Last 7 days', now, { leftOut: 1 }), /1 night is left out/);
+  assert.doesNotMatch(report.exportMarkdown([], 'Last 7 days', now), /left out/);
 });

@@ -61,6 +61,7 @@ class MainActivity : AppCompatActivity() {
             id<TextView>(R.id.live_readings_text).text = LiveReadings.describe(this@MainActivity)
             refreshChest()
             refreshLastNight()
+            refreshListening() // it also ends by itself
             handler.postDelayed(this, 3000) // the watch checks in about once a minute and on every change
         }
     }
@@ -222,6 +223,11 @@ class MainActivity : AppCompatActivity() {
         }
         id<Button>(R.id.oximeter_choose_button).setOnClickListener {
             if (oximeterPermissionsGranted(this)) chooseOximeter() else requestOximeterScan.launch(oximeterPermissions())
+        }
+        id<Button>(R.id.listen_button).setOnClickListener {
+            val action = if (ManualListening.since > 0) ACTION_STOP_LISTENING else ACTION_LISTEN
+            startForegroundService(Intent(this, AlarmBridgeService::class.java).setAction(action))
+            handler.postDelayed({ refreshListening() }, 500)
         }
         id<Button>(R.id.clips_button).setOnClickListener { startActivity(Intent(this, ClipsActivity::class.java)) }
         id<Button>(R.id.history_button).setOnClickListener { startActivity(Intent(this, HistoryActivity::class.java)) }
@@ -887,7 +893,26 @@ class MainActivity : AppCompatActivity() {
     private fun micGranted() =
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    // Only offered when noise clips are switched on: it is another way to start those
+    private fun refreshListening() {
+        val since = ManualListening.since
+        val shown = NoiseClips.isEnabled(this) && micGranted()
+        id<Button>(R.id.listen_button).apply {
+            visibility = if (shown) View.VISIBLE else View.GONE
+            setText(if (since > 0) R.string.listen_stop_button else R.string.listen_start_button)
+        }
+        id<TextView>(R.id.listen_hint).apply {
+            visibility = if (shown) View.VISIBLE else View.GONE
+            text = if (since > 0) {
+                getString(R.string.listen_since, android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(since)))
+            } else {
+                getString(R.string.listen_hint)
+            }
+        }
+    }
+
     private fun refreshNoise() {
+        refreshListening()
         val clips = NoiseClips.list(this).size
         val enabled = NoiseClips.isEnabled(this)
         id<TextView>(R.id.noise_status_text).text = when {

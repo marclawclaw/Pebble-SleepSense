@@ -109,6 +109,9 @@ object SessionStore {
         return asleepMs / 60_000
     }
 
+    /** Changes when a finished night does: its end, or minutes the watch sent later (see night-sync.js). */
+    fun fingerprint(session: JSONObject) = "${session.optLong("end")}/${session.optJSONArray("samples")?.length() ?: 0}"
+
     /** Start times of sessions deleted here, which the JS is still being told to drop. */
     fun deleted(context: Context): Set<Long> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

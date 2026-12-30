@@ -1,6 +1,7 @@
 #pragma once
 #include <pebble.h>
 #include "../model/sleep_types.h"
+#include "../model/night.h"
 
 typedef void (*SleepEngineUpdateCallback)(const SleepSession *session);
 
@@ -32,6 +33,16 @@ bool sleep_engine_is_tracking(void);
 //! coming (and that Quiet Time must not switch the watch app away before it); cleared when a session starts
 void sleep_engine_set_rating_pending(bool pending);
 bool sleep_engine_rating_pending(void);
+
+//! The last nights, oldest first; returns how many
+uint8_t sleep_engine_get_nights(const NightSpan **nights);
+
+//! `count` minutes (up to NIGHT_CHUNK) of the night that began at `start`, from its minute `offset` on, staged again
+//! from Pebble Health. Cheapest when asked for in order. False when that night is not known or there is no memory
+bool sleep_engine_night_minutes(int32_t start, uint16_t offset, NightMinute *out, uint16_t count);
+
+//! Let go of the memory that takes
+void sleep_engine_end_replay(void);
 
 //! Get current sleep session pointer
 const SleepSession *sleep_engine_get_session(void);

@@ -21,7 +21,7 @@ object CalendarSync {
     private const val PREFS = "calendar_sync"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_CALENDAR = "calendar_id"
-    private const val KEY_EVENTS = "events" // "start:eventId:stars" entries
+    private const val KEY_EVENTS = "events" // "start:eventId:stars:fingerprint" entries
 
     val PERMISSIONS = arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
 
@@ -72,7 +72,7 @@ object CalendarSync {
             val gone = SessionStore.deleted(context)
             for ((start, entry) in synced.toMap()) {
                 if (start in gone) {
-                    context.contentResolver.delete(eventUri(entry.first), null, null)
+                    context.contentResolver.delete(eventUri(entry.id), null, null)
                     synced.remove(start)
                 }
             }
@@ -86,14 +86,16 @@ object CalendarSync {
                 val asleep = SessionStore.asleepMinutes(session)
                 if (asleep == 0L) continue // nothing slept: a test run or a mis-start
                 val known = synced[start]
-                if (known != null && known.second == stars) continue
+                val fingerprint = SessionStore.fingerprint(session)
+                if (known != null && known.stars == stars && known.fingerprint == fingerprint) continue
                 val values = ContentValues().apply {
                     put(CalendarContract.Events.TITLE, "Sleep · ${duration(asleep)}")
                     put(CalendarContract.Events.DESCRIPTION, if (stars in 1..5) "Rated $stars/5" else "")
                 }
                 if (known != null) {
-                    context.contentResolver.update(eventUri(known.first), values, null, null)
-                    synced[start] = known.first to stars
+                    values.put(CalendarContract.Events.DTEND, end) // the watch may have sent the rest of the night since
+                    context.contentResolver.update(eventUri(known.id), values, null, null)
+                    synced[start] = Event(known.id, stars, fingerprint)
                 } else {
                     values.put(CalendarContract.Events.CALENDAR_ID, calendar)
                     values.put(CalendarContract.Events.DTSTART, start)
@@ -101,7 +103,7 @@ object CalendarSync {
                     values.put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
                     values.put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_FREE)
                     val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values) ?: continue
-                    synced[start] = ContentUris.parseId(uri) to stars
+                    synced[start] = Event(ContentUris.parseId(uri), stars, fingerprint)
                 }
             }
             save(context, synced)
@@ -114,15 +116,17 @@ object CalendarSync {
 
     private fun eventUri(id: Long) = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
 
-    private fun events(context: Context): MutableMap<Long, Pair<Long, Int>> =
+    private class Event(val id: Long, val stars: Int, val fingerprint: String?)
+
+    private fun events(context: Context): MutableMap<Long, Event> =
         prefs(context).getStringSet(KEY_EVENTS, emptySet())!!.mapNotNull { entry ->
-            val p = entry.split(':').takeIf { it.size == 3 } ?: return@mapNotNull null
+            val p = entry.split(':').takeIf { it.size in 3..4 } ?: return@mapNotNull null
             (p[0].toLongOrNull() ?: return@mapNotNull null) to
-                ((p[1].toLongOrNull() ?: return@mapNotNull null) to (p[2].toIntOrNull() ?: return@mapNotNull null))
+                Event(p[1].toLongOrNull() ?: return@mapNotNull null, p[2].toIntOrNull() ?: return@mapNotNull null, p.getOrNull(3))
         }.toMap().toMutableMap()
 
-    private fun save(context: Context, events: Map<Long, Pair<Long, Int>>) =
-        prefs(context).edit { putStringSet(KEY_EVENTS, events.map { (s, e) -> "$s:${e.first}:${e.second}" }.toSet()) }
+    private fun save(context: Context, events: Map<Long, Event>) =
+        prefs(context).edit { putStringSet(KEY_EVENTS, events.map { (s, e) -> listOfNotNull(s, e.id, e.stars, e.fingerprint).joinToString(":") }.toSet()) }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

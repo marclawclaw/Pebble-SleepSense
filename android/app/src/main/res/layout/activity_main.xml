@@ -546,6 +546,24 @@
                 android:text="@string/history_button" />
         </LinearLayout>
 
+        <Button
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:id="@+id/listen_button"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            app:icon="@drawable/ic_mic"
+            app:iconPadding="8dp"
+            android:text="@string/listen_start_button" />
+
+        <TextView
+            android:id="@+id/listen_hint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/listen_hint"
+            android:textSize="13sp" />
+
         </LinearLayout>
                 </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

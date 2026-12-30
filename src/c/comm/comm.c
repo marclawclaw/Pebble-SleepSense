@@ -29,7 +29,48 @@ static void prv_dictation_callback(DictationSession *session, DictationSessionSt
 }
 #endif
 
+// A phone that missed (part of) a night asks for the list of nights, then for the minutes of one, a message at a time.
+// Nothing is repeated from here: the phone asks again when an answer does not come.
+static void prv_send_nights(void) {
+  const NightSpan *nights;
+  uint8_t count = sleep_engine_get_nights(&nights);
+  DictionaryIterator *out_iter;
+  if (app_message_outbox_begin(&out_iter) != APP_MSG_OK || !out_iter) return;
+  if (count == 0) {
+    dict_write_uint8(out_iter, MESSAGE_KEY_NIGHT_LIST, 0);
+  } else {
+    dict_write_data(out_iter, MESSAGE_KEY_NIGHT_LIST, (const uint8_t *)nights, count * sizeof(NightSpan));
+  }
+  app_message_outbox_send();
+}
+
+static void prv_send_night_minutes(int32_t start, uint16_t offset) {
+  NightMinute *minutes = malloc(NIGHT_CHUNK * sizeof(NightMinute));
+  uint8_t *bytes = malloc(NIGHT_HEADER + NIGHT_CHUNK * sizeof(NightMinute));
+  DictionaryIterator *out_iter;
+  if (minutes && bytes && app_message_outbox_begin(&out_iter) == APP_MSG_OK && out_iter) {
+    // No minutes at all tells the phone that there is nothing to wait for
+    uint8_t count = sleep_engine_night_minutes(start, offset, minutes, NIGHT_CHUNK) ? NIGHT_CHUNK : 0;
+    dict_write_data(out_iter, MESSAGE_KEY_NIGHT_MINUTES, bytes, night_write_chunk(bytes, start, offset, minutes, count));
+    app_message_outbox_send();
+  }
+  free(bytes);
+  free(minutes);
+}
+
 static void prv_inbox_received(DictionaryIterator *iter, void *context) {
+  if (dict_find(iter, MESSAGE_KEY_NIGHT_LIST_REQUEST)) {
+    sleep_engine_end_replay(); // the phone starts over
+    prv_send_nights();
+    return;
+  }
+  Tuple *night = dict_find(iter, MESSAGE_KEY_NIGHT_REQUEST);
+  Tuple *night_offset = dict_find(iter, MESSAGE_KEY_NIGHT_OFFSET);
+  if (night && night_offset) {
+    prv_send_night_minutes(night->value->int32, (uint16_t)night_offset->value->int32);
+    return;
+  }
+
   // 1. Phone mic ambient sound sample
   Tuple *sound_tuple = dict_find(iter, MESSAGE_KEY_PHONE_SOUND_SAMPLE);
   if (sound_tuple) {
@@ -178,7 +219,7 @@ void comm_init(void) {
   app_message_register_outbox_sent(prv_outbox_sent);
 
   const uint32_t inbox_size = 256;
-  const uint32_t outbox_size = 256;
+  const uint32_t outbox_size = 400;
   app_message_open(inbox_size, outbox_size);
 }
 
@@ -244,6 +285,7 @@ void comm_send_session_update(const SleepSession *session) {
   dict_write_uint8(out_iter, MESSAGE_KEY_SNOOZE_MINUTES, alarm->snooze_minutes);
   dict_write_uint8(out_iter, MESSAGE_KEY_TRACKING_ACTIVE, session->is_tracking ? 1 : 0);
   dict_write_uint32(out_iter, MESSAGE_KEY_STATUS_SESSION_START, (uint32_t)session->session_start);
+  dict_write_uint32(out_iter, MESSAGE_KEY_STATUS_SESSION_END, session->is_tracking ? 0 : (uint32_t)session->session_end);
   dict_write_uint8(out_iter, MESSAGE_KEY_STATUS_QUIET_TIME, quiet_time_is_active() ? 1 : 0);
   dict_write_uint8(out_iter, MESSAGE_KEY_STATUS_RATING_PENDING, sleep_engine_rating_pending() ? 1 : 0);
 

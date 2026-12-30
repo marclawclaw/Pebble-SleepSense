@@ -42,6 +42,7 @@ jobs:
       - name: Tests of the watch app
         run: |
           cc -Wall -Wextra -Werror -o "$RUNNER_TEMP/auto_start_test" test/auto_start_test.c && "$RUNNER_TEMP/auto_start_test"
+          cc -Wall -Wextra -Werror -o "$RUNNER_TEMP/night_test" test/night_test.c && "$RUNNER_TEMP/night_test"
           node --test test/*.test.js
       - name: Pebble SDK
         run: |

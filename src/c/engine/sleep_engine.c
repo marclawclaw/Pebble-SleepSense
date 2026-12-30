@@ -4,6 +4,7 @@
 
 //! First of consecutive keys holding the session (alarm uses 100)
 #define PERSIST_KEY_SENSORS 102
+#define PERSIST_KEY_NIGHTS 105
 #define PERSIST_KEY_SESSION 200
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
@@ -88,10 +89,10 @@ static uint8_t s_breathing;
 static time_t s_breathing_at;
 
 //! Average heart rate of the history's deep minutes, 0 until there are enough of them
-static uint8_t prv_deep_hr_baseline(void) {
+static uint8_t prv_deep_hr_baseline(const SleepSession *session) {
   uint32_t sum = 0, n = 0;
-  for (uint16_t i = 0; i < s_session.epoch_count; i++) {
-    const SleepEpoch *e = &s_session.epochs[i];
+  for (uint16_t i = 0; i < session->epoch_count; i++) {
+    const SleepEpoch *e = &session->epochs[i];
     if (e->stage == SLEEP_STAGE_DEEP && e->heart_rate > 0) {
       sum += e->heart_rate;
       n++;
@@ -102,12 +103,12 @@ static uint8_t prv_deep_hr_baseline(void) {
 
 //! Does the body look like REM? Each signal that has data casts a vote and most must agree (both when two have
 //! data). Returns false with `known` false when there is nothing to judge by.
-static bool prv_body_says_rem(uint8_t heart_rate, uint8_t breathing, bool *known) {
+static bool prv_body_says_rem(const SleepSession *session, uint8_t heart_rate, uint8_t breathing, bool *known) {
   uint32_t hr_sum = heart_rate, hr_n = heart_rate > 0;
   uint8_t br_min = breathing ? breathing : 255, br_max = breathing;
   uint32_t br_n = breathing > 0;
-  for (uint16_t i = 1; i < REM_WINDOW && i <= s_session.epoch_count; i++) {
-    const SleepEpoch *e = &s_session.epochs[(s_session.epoch_head + SLEEP_EPOCH_HISTORY_MAX - i) % SLEEP_EPOCH_HISTORY_MAX];
+  for (uint16_t i = 1; i < REM_WINDOW && i <= session->epoch_count; i++) {
+    const SleepEpoch *e = &session->epochs[(session->epoch_head + SLEEP_EPOCH_HISTORY_MAX - i) % SLEEP_EPOCH_HISTORY_MAX];
     if (e->heart_rate > 0) {
       hr_sum += e->heart_rate;
       hr_n++;
@@ -119,7 +120,7 @@ static bool prv_body_says_rem(uint8_t heart_rate, uint8_t breathing, bool *known
     }
   }
 
-  uint8_t baseline = prv_deep_hr_baseline();
+  uint8_t baseline = prv_deep_hr_baseline(session);
   uint32_t voters = 0, votes = 0;
   if (baseline > 0 && hr_n >= 3) {
     voters++;
@@ -135,7 +136,7 @@ static bool prv_body_says_rem(uint8_t heart_rate, uint8_t breathing, bool *known
 
 //! Classify a 1-minute epoch using sensor fusion:
 //! VMC (movement), Ambient Light, Sound level, heart rate and breathing, with the ~90 minute cycle as the fallback
-static SleepStage prv_classify_epoch(uint16_t vmc, uint32_t mean_vmc, AppLightLevel light, uint8_t sound,
+static SleepStage prv_classify_epoch(const SleepSession *session, uint16_t vmc, uint32_t mean_vmc, AppLightLevel light, uint8_t sound,
                                      uint8_t heart_rate, uint8_t breathing, uint32_t elapsed_sec) {
   // 1. Check for Awakening:
   // Bright lights turned on + moderate movement
@@ -167,7 +168,7 @@ static SleepStage prv_classify_epoch(uint16_t vmc, uint32_t mean_vmc, AppLightLe
   // standard ~90 minute cycle: REM recurs at its end (min 65-88), deep sleep earlier (min 15-55)
   if (elapsed_sec > 1800) {
     bool known;
-    bool rem = prv_body_says_rem(heart_rate, breathing, &known);
+    bool rem = prv_body_says_rem(session, heart_rate, breathing, &known);
     if (!known) {
       uint32_t cycle_min = (elapsed_sec % 5400) / 60;
       rem = cycle_min >= 65 && cycle_min <= 88;
@@ -179,34 +180,28 @@ static SleepStage prv_classify_epoch(uint16_t vmc, uint32_t mean_vmc, AppLightLe
   return SLEEP_STAGE_DEEP;
 }
 
-//! Record one minute. `live` epochs also persist, evaluate the alarm and notify the UI;
-//! backfilled epochs (minutes missed while the app was closed) skip all three.
 //! Average movement of this minute and the (up to) four before it
-static uint32_t prv_recent_mean_vmc(uint16_t current) {
+static uint32_t prv_recent_mean_vmc(const SleepSession *session, uint16_t current) {
   uint32_t sum = current;
   uint32_t count = 1;
-  for (uint16_t i = 1; i < VMC_WINDOW && i <= s_session.epoch_count; i++) {
-    uint16_t idx = (s_session.epoch_head + SLEEP_EPOCH_HISTORY_MAX - i) % SLEEP_EPOCH_HISTORY_MAX;
-    sum += s_session.epochs[idx].vmc;
+  for (uint16_t i = 1; i < VMC_WINDOW && i <= session->epoch_count; i++) {
+    uint16_t idx = (session->epoch_head + SLEEP_EPOCH_HISTORY_MAX - i) % SLEEP_EPOCH_HISTORY_MAX;
+    sum += session->epochs[idx].vmc;
     count++;
   }
   return sum / count;
 }
 
-static void prv_record_epoch(time_t now, uint16_t vmc, AppLightLevel light, uint8_t sound,
-                             uint8_t orientation, uint8_t heart_rate, uint8_t breathing, bool live) {
-  uint32_t elapsed_sec = (s_session.session_start > 0) ? (now - s_session.session_start) : 0;
+//! Stage one minute and add it to the session's history
+static SleepStage prv_add_epoch(SleepSession *session, time_t now, uint16_t vmc, AppLightLevel light, uint8_t sound,
+                                uint8_t orientation, uint8_t heart_rate, uint8_t breathing) {
+  uint32_t elapsed_sec = (session->session_start > 0 && now > session->session_start)
+      ? (uint32_t)(now - session->session_start) : 0;
 
-  SleepStage stage = prv_classify_epoch(vmc, prv_recent_mean_vmc(vmc), light, sound, heart_rate, breathing, elapsed_sec);
+  SleepStage stage = prv_classify_epoch(session, vmc, prv_recent_mean_vmc(session, vmc), light, sound, heart_rate,
+                                        breathing, elapsed_sec);
 
-  s_session.current_stage = stage;
-  s_session.current_light = light;
-  s_session.current_sound = sound;
-  s_session.current_vmc = vmc;
-  s_session.current_hr = heart_rate;
-
-  // Insert into circular history buffer
-  SleepEpoch epoch = {
+  session->epochs[session->epoch_head] = (SleepEpoch){
     .timestamp = now,
     .vmc = vmc,
     .light_level = (uint8_t)light,
@@ -216,12 +211,24 @@ static void prv_record_epoch(time_t now, uint16_t vmc, AppLightLevel light, uint
     .breathing = breathing,
     .stage = stage,
   };
-
-  s_session.epochs[s_session.epoch_head] = epoch;
-  s_session.epoch_head = (s_session.epoch_head + 1) % SLEEP_EPOCH_HISTORY_MAX;
-  if (s_session.epoch_count < SLEEP_EPOCH_HISTORY_MAX) {
-    s_session.epoch_count++;
+  session->epoch_head = (session->epoch_head + 1) % SLEEP_EPOCH_HISTORY_MAX;
+  if (session->epoch_count < SLEEP_EPOCH_HISTORY_MAX) {
+    session->epoch_count++;
   }
+  return stage;
+}
+
+//! Record one minute. `live` epochs also persist, evaluate the alarm and notify the UI;
+//! backfilled epochs (minutes missed while the app was closed) skip all three.
+static void prv_record_epoch(time_t now, uint16_t vmc, AppLightLevel light, uint8_t sound,
+                             uint8_t orientation, uint8_t heart_rate, uint8_t breathing, bool live) {
+  SleepStage stage = prv_add_epoch(&s_session, now, vmc, light, sound, orientation, heart_rate, breathing);
+
+  s_session.current_stage = stage;
+  s_session.current_light = light;
+  s_session.current_sound = sound;
+  s_session.current_vmc = vmc;
+  s_session.current_hr = heart_rate;
 
   // Accumulate durations (each epoch is 60 seconds)
   switch (stage) {
@@ -337,10 +344,119 @@ static void prv_backfill_gap(void) {
       AppLightLevel light = s_sensors.light ? prv_convert_health_light(records[i].light) : APP_LIGHT_UNKNOWN;
       uint8_t heart_rate = s_sensors.heart_rate ? records[i].heart_rate_bpm : 0;
       prv_record_epoch(when, records[i].vmc, light, 0, records[i].orientation, heart_rate, 0, false);
+      last = when; // where Health has a hole, the next request returns the minutes after it once more
     }
     from += chunk * 60;
   }
   prv_save_session();
+}
+#endif
+
+// The nights the watch knows of, newest last, so a phone that was out of reach can catch up on them. Only their
+// times are kept: Pebble Health has every minute of the last days, and the stages are worked out from it again.
+static NightSpan s_nights[NIGHTS_MAX];
+static uint8_t s_night_count;
+
+static void prv_save_nights(void) {
+  persist_write_data(PERSIST_KEY_NIGHTS, s_nights, s_night_count * sizeof(NightSpan));
+}
+
+//! The session began or ended: note it, as a new night or as the end of the one already there
+static void prv_note_night(void) {
+  if (s_session.session_start <= 0) return;
+  NightSpan night = {
+    .start = (int32_t)s_session.session_start,
+    .end = s_session.is_tracking ? 0 : (int32_t)s_session.session_end,
+  };
+  if (s_night_count == 0 || s_nights[s_night_count - 1].start != night.start) {
+    if (s_night_count == NIGHTS_MAX) {
+      memmove(&s_nights[0], &s_nights[1], (NIGHTS_MAX - 1) * sizeof(NightSpan));
+      s_night_count--;
+    }
+    s_night_count++;
+  } else if (s_nights[s_night_count - 1].end == night.end) {
+    return;
+  }
+  s_nights[s_night_count - 1] = night;
+  prv_save_nights();
+}
+
+static void prv_load_nights(void) {
+  int size = persist_exists(PERSIST_KEY_NIGHTS) ? persist_get_size(PERSIST_KEY_NIGHTS) : 0;
+  if (size > 0 && size <= (int)sizeof(s_nights) && size % (int)sizeof(NightSpan) == 0 &&
+      persist_read_data(PERSIST_KEY_NIGHTS, s_nights, size) == size) {
+    s_night_count = size / sizeof(NightSpan);
+  }
+  prv_note_night(); // a night tracked by a version that kept no list
+}
+
+uint8_t sleep_engine_get_nights(const NightSpan **nights) {
+  *nights = s_nights;
+  return s_night_count;
+}
+
+#if defined(PBL_HEALTH)
+// The night being staged again. Staging looks back at the minutes before, so it runs from the start of the night
+// and goes on where the last request ended.
+static SleepSession *s_replay;
+static uint16_t s_replay_next;
+
+void sleep_engine_end_replay(void) {
+  free(s_replay);
+  s_replay = NULL;
+}
+
+static bool prv_known_night(int32_t start) {
+  for (uint8_t i = 0; i < s_night_count; i++) {
+    if (s_nights[i].start == start) return true;
+  }
+  return false;
+}
+
+//! Stage `count` minutes from s_replay_next on; `out` may be NULL
+static bool prv_replay(NightMinute *out, uint16_t count) {
+  HealthMinuteData *records = malloc(count * sizeof(HealthMinuteData));
+  if (!records) return false;
+  if (out) memset(out, 0, count * sizeof(NightMinute));
+  time_t first = night_minute_time(s_replay->session_start, s_replay_next);
+  time_t from = first, to = first + count * 60;
+  time_t now = time(NULL);
+  uint32_t got = from < now ? health_service_get_minute_history(records, count, &from, &to) : 0;
+  for (uint32_t i = 0; i < got; i++) {
+    // May begin later than asked for, when the first minutes are missing
+    time_t when = from + (time_t)i * 60;
+    int32_t slot = (int32_t)(when - first) / 60;
+    if (records[i].is_invalid || slot < 0 || slot >= count) continue;
+    AppLightLevel light = s_sensors.light ? prv_convert_health_light(records[i].light) : APP_LIGHT_UNKNOWN;
+    uint8_t heart_rate = s_sensors.heart_rate ? records[i].heart_rate_bpm : 0;
+    SleepStage stage = prv_add_epoch(s_replay, when, records[i].vmc, light, 0, records[i].orientation, heart_rate, 0);
+    if (out) out[slot] = night_minute_pack(stage, light, records[i].vmc, heart_rate);
+  }
+  free(records);
+  s_replay_next += count;
+  return true;
+}
+
+bool sleep_engine_night_minutes(int32_t start, uint16_t offset, NightMinute *out, uint16_t count) {
+  if (!prv_known_night(start) || offset > NIGHT_MINUTES_MAX) return false;
+  if (!s_replay || s_replay->session_start != start || s_replay_next != offset) {
+    if (!s_replay) s_replay = malloc(sizeof(SleepSession));
+    if (!s_replay) return false;
+    memset(s_replay, 0, sizeof(SleepSession));
+    s_replay->session_start = start;
+    s_replay_next = 0;
+    while (s_replay_next < offset) {
+      uint16_t left = offset - s_replay_next;
+      if (!prv_replay(NULL, left < NIGHT_CHUNK ? left : NIGHT_CHUNK)) return false;
+    }
+  }
+  return prv_replay(out, count);
+}
+#else
+void sleep_engine_end_replay(void) {}
+
+bool sleep_engine_night_minutes(int32_t start, uint16_t offset, NightMinute *out, uint16_t count) {
+  return false; // no Pebble Health on this watch, so nothing to go by
 }
 #endif
 
@@ -471,6 +587,7 @@ void sleep_engine_init(void) {
     persist_read_data(PERSIST_KEY_SENSORS, &s_sensors, sizeof(s_sensors));
   }
   prv_load_session();
+  prv_load_nights();
   tick_timer_service_subscribe(MINUTE_UNIT, prv_minute_tick_handler);
 
   // If session was left tracking previously, resume accelerometer
@@ -496,6 +613,7 @@ void sleep_engine_deinit(void) {
     s_accel_subscribed = false;
   }
   prv_save_session();
+  sleep_engine_end_replay();
 }
 
 static bool s_rating_pending;
@@ -543,6 +661,7 @@ static void prv_start_session(time_t start, bool by_itself) {
   prv_schedule_wakeup();
 
   prv_save_session();
+  prv_note_night();
   auto_track_started(by_itself);
   if (s_update_cb) {
     s_update_cb(&s_session);
@@ -576,6 +695,7 @@ void sleep_engine_end_session(bool by_itself) {
   }
 
   prv_save_session();
+  prv_note_night();
   auto_track_ended(by_itself);
   if (s_update_cb) {
     s_update_cb(&s_session);

@@ -213,6 +213,7 @@ checkbox('hrEn', 'Heart rate', 'Samples every minute while tracking. Needs a wat
 '  function currentExport() {\n' +
 '    var range = $(\'range\').value;\n' +
 '    var finished = sessions.filter(function (s) { return !s.open; });\n' +
+'    var leftOut = sessions.length - finished.length;\n' +
 '    var picked, label;\n' +
 '    if (range === \'since\') {\n' +
 '      picked = finished.filter(function (s) { return s.end > DATA.lastExport; });\n' +
@@ -222,12 +223,13 @@ checkbox('hrEn', 'Heart rate', 'Samples every minute while tracking. Needs a wat
 '      picked = finished.filter(function (s) { return s.end >= cutoff; });\n' +
 '      label = RANGE_LABELS[range];\n' +
 '    }\n' +
-'    return { sessions: picked, text: report.exportMarkdown(picked, label, DATA.now) };\n' +
+'    return { sessions: picked, text: report.exportMarkdown(picked, label, DATA.now, { leftOut: leftOut }), leftOut: leftOut };\n' +
 '  }\n' +
 '  function refreshExport() {\n' +
 '    var e = currentExport();\n' +
 '    $(\'exportText\').value = e.text;\n' +
-'    $(\'exportInfo\').textContent = e.sessions.length + (e.sessions.length === 1 ? \' session\' : \' sessions\') + \' in this range.\';\n' +
+'    $(\'exportInfo\').textContent = e.sessions.length + (e.sessions.length === 1 ? \' session\' : \' sessions\') + \' in this range.\' +\n' +
+'      (e.leftOut ? \' \' + report.leftOutText(e.leftOut) : \'\');\n' +
 '  }\n' +
 '  $(\'range\').addEventListener(\'change\', refreshExport);\n' +
 '  refreshExport();\n' +

@@ -4,6 +4,7 @@ var configPage = require("./lib/config-page");
 var phoneAlarm = require("./lib/phone-alarm");
 var sessionPush = require("./lib/session-push");
 var noiseBridge = require("./lib/noise-bridge");
+var nightSync = require("./lib/night-sync");
 
 var APP_VERSION = "1.0.0"; // keep in step with package.json
 
@@ -137,15 +138,47 @@ var lastPush = 0;
 var PUSH_EVERY_MS = 10 * 60000; // while tracking, so tonight's graph stays fresh
 var PUSH_MIN_GAP_MS = 20000;
 
-// Sends the whole history; `force` for a session that just ended, else at most every 10 minutes
-function pushHistory(force) {
-  var now = Date.now();
-  if (now - lastPush < (force ? PUSH_MIN_GAP_MS : PUSH_EVERY_MS)) return;
-  lastPush = now;
+var PUSH_RETRY_MS = 30000;
+var PUSH_RETRIES = 20;
+var pushTimer = null;
+
+// Sends the whole history, at most every 10 minutes. `force` for a night that just ended (or changed): nothing may
+// follow it, so it is put off instead of skipped when the last one was moments ago, and repeated when it fails
+function pushHistory(force, attempt) {
+  attempt = attempt || 0;
+  var wait = lastPush + (force ? PUSH_MIN_GAP_MS : PUSH_EVERY_MS) - Date.now();
+  if (wait > 0) {
+    if (force) pushLater(wait, attempt);
+    return;
+  }
+  lastPush = Date.now();
   sessionPush.pushSessions(sleepHistory.getBucketedSessions(), function(ok) {
-    if (!ok) lastPush = 0; // no app there (or it failed): try again at the next chance
+    if (ok) return;
+    lastPush = 0; // no app there (or it failed): try again at the next chance
+    if (force && attempt < PUSH_RETRIES) pushLater(PUSH_RETRY_MS, attempt + 1);
   });
 }
+
+function pushLater(ms, attempt) {
+  if (pushTimer) return; // it sends whatever the history holds by then
+  pushTimer = setTimeout(function() {
+    pushTimer = null;
+    pushHistory(true, attempt);
+  }, ms);
+}
+
+// ---- Nights the phone missed (part of) ----
+var missedNights = nightSync.create({
+  send: function(dict) { sendToWatch(dict); },
+  history: sleepHistory,
+  now: function() { return Date.now(); },
+  setTimeout: function(f, ms) { return setTimeout(f, ms); },
+  clearTimeout: function(id) { clearTimeout(id); },
+  done: function(changed) {
+    console.log("SleepSense PKJS: Looked for missed minutes, " + (changed ? "history completed" : "nothing new"));
+    if (changed) pushHistory(true);
+  }
+});
 
 // ---- Phone widget: status out, "start tracking" command in ----
 
@@ -343,6 +376,7 @@ Pebble.addEventListener("ready", function(e) {
   setTimeout(syncPhoneAlarm, 4000);
   listenForCommands();
   setTimeout(function() { pushHistory(true); }, 8000);
+  setTimeout(missedNights.request, 3000); // after the settings below
   setInterval(syncPhoneAlarm, 60000);
 
   // Send saved alarm settings to watch if present
@@ -377,12 +411,23 @@ Pebble.addEventListener("appmessage", function(e) {
     sessionPush.pushChest(chestChunk);
     return;
   }
+  var nights = getDictValue(dict, "NIGHT_LIST");
+  if (nights !== undefined) {
+    missedNights.onNights(nights);
+    return;
+  }
+  var nightMinutes = getDictValue(dict, "NIGHT_MINUTES");
+  if (nightMinutes !== undefined) {
+    missedNights.onMinutes(nightMinutes);
+    return;
+  }
   console.log("SleepSense PKJS: Received message: " + JSON.stringify(dict));
 
   // A tap on Select on the watch: sync everything with the phone now
   if (getDictValue(dict, "REFRESH_REQUEST", 10025) !== undefined) {
     syncPhoneAlarm();
     pushHistory(true);
+    missedNights.request();
   }
 
   var stateVal = getDictValue(dict, "STATUS_STATE", 10000);
@@ -432,8 +477,9 @@ Pebble.addEventListener("appmessage", function(e) {
   if (trackingVal !== undefined) {
     // By name for the history: the watch may have started this night before the app was opened for it
     dict.STATUS_SESSION_START = getDictValue(dict, "STATUS_SESSION_START", 10037);
+    dict.STATUS_SESSION_END = getDictValue(dict, "STATUS_SESSION_END", 10038);
     dict.STATUS_BREATHING = Date.now() - breathingAt <= 60000 ? breathingRate : 0;
-    sleepHistory.record(trackingVal === 1, dict, Date.now());
+    if (sleepHistory.record(trackingVal === 1, dict, Date.now())) missedNights.request();
     pushHistory(trackingVal === 0);
     var wasTracking = isTracking;
     isTracking = (trackingVal === 1);

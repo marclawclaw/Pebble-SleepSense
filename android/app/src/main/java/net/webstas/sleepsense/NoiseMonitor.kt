@@ -52,6 +52,19 @@ data class NoiseClip(
     val durationSec: Int,
 )
 
+/** Listening switched on by hand, for nights when the watch can't tell the phone that it is tracking (Bluetooth off). */
+object ManualListening {
+    private const val MAX_MS = 14L * 3600_000
+
+    /** When it was switched on, 0 when it is off. Only kept in memory: the microphone stops with the app too. */
+    @Volatile var since = 0L
+
+    fun expired(now: Long) = since > 0 && now - since >= MAX_MS
+
+    /** A night that ended after the button was tapped is the one it was tapped for. */
+    fun nightIsOver(nightEnd: Long) = since > 0 && nightEnd > since
+}
+
 /** Settings and the saved clips. */
 object NoiseClips {
     private const val PREFS = "noise"

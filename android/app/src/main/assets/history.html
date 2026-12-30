@@ -211,7 +211,7 @@
     var range = $('range').value;
     var includeClips = $('includeClips').checked;
     var finished = sessions.filter(function (s) { return !s.open; });
-    var picked, label, openSelected = false;
+    var picked, label;
     if (range === 'selected') {
       var cur = selectedSession();
       if (cur && !cur.open) {
@@ -220,7 +220,6 @@
       } else {
         picked = [];
         label = cur ? report.sessionLabel(cur) : 'Selected session';
-        openSelected = !!(cur && cur.open);
       }
     } else if (range === 'since') {
       picked = finished.filter(function (s) { return s.end > DATA.lastExport; });
@@ -230,6 +229,9 @@
       picked = finished.filter(function (s) { return s.end >= cutoff; });
       label = RANGE_LABELS[range];
     }
+    var leftOut = sessions.filter(function (s) {
+      return s.open && (range === 'selected' ? s === selectedSession() : true);
+    }).length;
     var seen = {}, clips = [];
     picked.forEach(function (s) {
       (s.clips || []).forEach(function (c) {
@@ -243,9 +245,9 @@
       sessions: picked,
       clips: clips,
       includeClips: includeClips,
-      openSelected: openSelected,
+      leftOut: leftOut,
       filename: filename,
-      text: report.exportMarkdown(picked, label, DATA.now, { includeClips: includeClips })
+      text: report.exportMarkdown(picked, label, DATA.now, { includeClips: includeClips, leftOut: leftOut })
     };
   }
   function refreshExport() {
@@ -255,8 +257,8 @@
       : 'Selected session';
     var e = currentExport();
     $('exportText').value = e.text;
-    if (e.openSelected) {
-      $('exportInfo').textContent = 'The selected session is still being tracked.';
+    if (e.leftOut && !e.sessions.length) {
+      $('exportInfo').textContent = report.leftOutText(e.leftOut);
     } else {
       var info = e.sessions.length + (e.sessions.length === 1 ? ' session' : ' sessions') + ' in this range';
       if (e.includeClips) {
@@ -266,6 +268,7 @@
       } else {
         info += '.';
       }
+      if (e.leftOut) info += ' ' + report.leftOutText(e.leftOut);
       $('exportInfo').textContent = info;
     }
     var withClips = e.includeClips && e.clips.length > 0;
